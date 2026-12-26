@@ -214,7 +214,7 @@ def SNN_DPC(X, n_clusters, k=4, scale=True, return_details=False):
 
     neighbor_mask = np.zeros((n_samples, n_samples), dtype=bool)
     neighbor_mask[np.arange(n_samples)[:, None], neighbor_indices] = True
-    shared_count = neighbor_mask.astype(int) @ neighbor_mask.astype(int).T
+    shared_count = (neighbor_mask.astype(float) @ neighbor_mask.astype(float).T).astype(int)
     mutual_mask = neighbor_mask & neighbor_mask.T
 
     similarity = np.zeros((n_samples, n_samples), dtype=float)
@@ -795,17 +795,17 @@ def _single_link_microclusters(similarity, contained_points, n_clusters,
     clusters = [[idx_i] for idx_i in range(similarity.shape[0])]
     sizes = [points.size for points in contained_points]
 
+    link_dist = similarity.copy()    # Single-link distances between the current clusters
     while len(clusters) > n_clusters:
-        best_pair = (0, 1)
-        best_distance = np.min(similarity[np.ix_(clusters[0], clusters[1])])
-        for idx_i in range(len(clusters)):
-            for idx_j in range(idx_i + 1, len(clusters)):
-                value = np.min(similarity[np.ix_(clusters[idx_i], clusters[idx_j])])
-                if value < best_distance:
-                    best_distance = value
-                    best_pair = (idx_i, idx_j)
-
-        idx_i, idx_j = best_pair
+        # Closest pair of clusters (the first pair if there are ties)
+        rows, cols = np.triu_indices(len(clusters), k=1)
+        best = np.argmin(link_dist[rows, cols])
+        idx_i, idx_j = rows[best], cols[best]
+        # Replace the two clusters by the merged one, which is placed at the end
+        merged_dist = np.delete(np.minimum(link_dist[idx_i], link_dist[idx_j]), [idx_i, idx_j])
+        link_dist = np.delete(np.delete(link_dist, [idx_i, idx_j], axis=0), [idx_i, idx_j], axis=1)
+        link_dist = np.pad(link_dist, (0, 1))
+        link_dist[-1, :-1] = link_dist[:-1, -1] = merged_dist
         merged = clusters[idx_i] + clusters[idx_j]
         merged_size = sizes[idx_i] + sizes[idx_j]
         del clusters[idx_j]

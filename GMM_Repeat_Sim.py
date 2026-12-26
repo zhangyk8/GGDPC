@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 @author: Yikun Zhang
-Last Editing: August 26, 2026
+Last Editing: December 23, 2026
 
 Comparative study of GGDPC and other DPC variants on Gaussian mixture data with 
 different sample sizes.
@@ -37,6 +37,7 @@ def record_result(name, true_labels, pred_labels, elapsed):
 
 for n in [500, 1000, 2000, 5000, 8000]:
     results = {}
+    all_k_scores = {}
     X_dat, gmm_labels = sample_gaussian_mixture(n_samples=n, 
                                                  mu_lst=np.array([[0, 0], [1, 0]]), 
                                                  sigma_lst=np.array([0.3**2, 0.3**2]), 
@@ -69,7 +70,7 @@ for n in [500, 1000, 2000, 5000, 8000]:
 
 
     ## DPC-KNN-PCA
-    k_values = range(2, min(20, len(X_dat) - 1) + 1)
+    k_values = range(2, int(np.sqrt(n)) + 1)
     k_scores = {}
 
     for k in k_values:
@@ -85,6 +86,7 @@ for n in [500, 1000, 2000, 5000, 8000]:
         k_scores[k] = adjusted_rand_score(true_labels, labels_k)
     # Obtain the oracle optimal k based on the ARI scores
     optimal_k = max(k_scores, key=k_scores.get)
+    all_k_scores["DPC-KNN-PCA"] = k_scores
 
     # Run the final model
     start = time.perf_counter()
@@ -96,7 +98,7 @@ for n in [500, 1000, 2000, 5000, 8000]:
 
 
     ## SNN-DPC
-    k_values = range(2, min(20, len(X_dat)) + 1)
+    k_values = range(2, int(np.sqrt(n)) + 1)
     k_scores = {}
 
     for k in k_values:
@@ -106,6 +108,7 @@ for n in [500, 1000, 2000, 5000, 8000]:
         k_scores[k] = adjusted_rand_score(true_labels, labels_k)
 
     optimal_k = max(k_scores, key=k_scores.get)
+    all_k_scores["SNN-DPC"] = k_scores
 
     # Run the final model
     start = time.perf_counter()
@@ -127,9 +130,23 @@ for n in [500, 1000, 2000, 5000, 8000]:
 
 
     ## DPC-DLP
+    k_values = range(2, int(np.sqrt(n)) + 1)
+    k_scores = {}
+
+    for k in k_values:
+        labels_k, details_k = DPC_DLP(
+            X_dat, n_clusters=n_clusters, neighbor_fraction=(k + 0.5) / n, return_details=True)
+
+        # Evaluate against the ground-truth cluster labels
+        k_scores[k] = adjusted_rand_score(true_labels, labels_k)
+
+    optimal_k = max(k_scores, key=k_scores.get)
+    all_k_scores["DPC-DLP"] = k_scores
+
+    # Run the final model
     start = time.perf_counter()
     DPC_DLP_labels, DPC_DLP_det = DPC_DLP(
-        X_dat, n_clusters=n_clusters, neighbor_fraction=0.01,
+        X_dat, n_clusters=n_clusters, neighbor_fraction=(optimal_k + 0.5) / n,
         return_details=True)
     elapsed = time.perf_counter() - start
 
@@ -137,7 +154,7 @@ for n in [500, 1000, 2000, 5000, 8000]:
 
 
     ## DPC-MDNN
-    neighbor_values = range(2, min(20, len(X_dat) - 1) + 1)
+    neighbor_values = range(2, int(np.sqrt(n)) + 1)
     neighbor_scores = {}
 
     for manifold_neighbors in neighbor_values:
@@ -159,4 +176,7 @@ for n in [500, 1000, 2000, 5000, 8000]:
     record_result("DPC-MDNN", true_labels, DPC_MDNN_labels, elapsed)
 
     summary = pd.DataFrame(results.values())
-    summary.to_csv(f"./Results/results_GMM_{n}_samples_job_{job_id}_new.csv", index=False)
+    summary.to_csv(f"./Results/results_GMM_{n}_samples_job_{job_id}_tuned.csv", index=False)
+    k_summary = pd.DataFrame([{"Method": name, "k": k, "ARI": ari}
+                              for name, scores in all_k_scores.items() for k, ari in scores.items()])
+    k_summary.to_csv(f"./Results/k_scores_GMM_{n}_samples_job_{job_id}_tuned.csv", index=False)
